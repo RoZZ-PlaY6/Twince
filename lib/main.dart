@@ -14,6 +14,7 @@ import 'services/time_watcher_service.dart';
 import 'services/user_preferences_service.dart';
 import 'services/week_cycle_service.dart';
 import 'services/weekly_task_service.dart';
+import 'services/calendar_event_service.dart';
 import 'theme/app_theme.dart';
 import 'theme/twince_theme.dart';
 import 'theme/christmas_background.dart';
@@ -38,6 +39,7 @@ Future<void> main() async {
     final weekCycle = await WeekCycleService.load();
     final plans = await PlanService.initialize(storage, cycle: weekCycle);
     final weeklyTasks = await WeeklyTaskService.initialize();
+    final calendarEvents = await CalendarEventService.initialize();
 
     // Initialize and start the foreground reminder scheduler
     final reminderScheduler = ReminderSchedulerService(
@@ -50,6 +52,7 @@ Future<void> main() async {
       plans: plans,
       weekCycle: weekCycle,
       weeklyTasks: weeklyTasks,
+      calendarEvents: calendarEvents,
       reminderScheduler: reminderScheduler,
     ));
   } catch (error) {
@@ -97,12 +100,14 @@ class TwinceApp extends StatefulWidget {
     required this.plans,
     required this.weekCycle,
     required this.weeklyTasks,
+    required this.calendarEvents,
     required this.reminderScheduler,
   });
   final StorageService storage;
   final PlanService plans;
   final WeekCycleService weekCycle;
   final WeeklyTaskService weeklyTasks;
+  final CalendarEventService calendarEvents;
   final ReminderSchedulerService reminderScheduler;
 
   @override
@@ -142,6 +147,7 @@ class _TwinceAppState extends State<TwinceApp> with WidgetsBindingObserver {
     widget.plans.dispose();
     widget.weekCycle.dispose();
     widget.weeklyTasks.dispose();
+    widget.calendarEvents.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -153,6 +159,7 @@ class _TwinceAppState extends State<TwinceApp> with WidgetsBindingObserver {
           ChangeNotifierProvider.value(value: widget.plans),
           ChangeNotifierProvider.value(value: widget.weekCycle),
           ChangeNotifierProvider.value(value: widget.weeklyTasks),
+          ChangeNotifierProvider.value(value: widget.calendarEvents),
         ],
         child: ListenableBuilder(
           listenable: UserPreferencesService.instance,

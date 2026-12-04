@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../services/backup_library.dart';
 import '../services/backup_policy.dart';
+import '../services/calendar_event_service.dart';
 import '../services/export_service.dart';
 import '../services/import_service.dart';
 import '../services/plan_service.dart';
@@ -112,6 +113,7 @@ String? _encodeBackup(BuildContext context) =>
       context.read<StorageService>(),
       weeklyTasks: _maybeRead<WeeklyTaskService>(context),
       plans: _maybeRead<PlanService>(context),
+      calendarEvents: _maybeRead<CalendarEventService>(context),
     );
 
 T? _maybeRead<T>(BuildContext context) {
@@ -173,6 +175,7 @@ class _BackupActions {
         context.read<StorageService>(),
         weeklyTasks: _maybeRead<WeeklyTaskService>(context),
         plans: _maybeRead<PlanService>(context),
+        calendarEvents: _maybeRead<CalendarEventService>(context),
       );
       if (!context.mounted || result.status == ImportStatus.cancelled) return;
       final message = switch (result.status) {
@@ -185,8 +188,10 @@ class _BackupActions {
           'Choosing a backup file is unavailable here.',
         ImportStatus.cancelled => '',
       };
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+          content: Text(result.reminderNotificationWarning
+              ? '$message Some Reminder notifications could not be scheduled or do not repeat yearly.'
+              : message)));
     } catch (error) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

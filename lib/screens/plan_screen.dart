@@ -305,91 +305,57 @@ class PlanScreen extends StatelessWidget {
                 decoration: AppTheme.neonCard(
                     context: context,
                     accent: plan.university ? AppTheme.cyan : AppTheme.purple),
-                child: ExpansionTile(
-                  leading: Icon(
-                      plan.university
-                          ? Icons.school_outlined
-                          : Icons.edit_calendar_outlined,
-                      color: AppTheme.cyan),
-                  title: Row(children: [
-                    Expanded(
-                        child: Text(plan.name,
-                            maxLines: 1, overflow: TextOverflow.ellipsis)),
-                    PlanExportButton(plan: plan),
-                    IconButton(
-                      tooltip: 'Edit Plan',
-                      icon: const Icon(Icons.edit_outlined, size: 20),
-                      onPressed: () => showModalBottomSheet<void>(
-                        context: context,
-                        isScrollControlled: true,
-                        backgroundColor: Colors.transparent,
-                        builder: (_) => _PlanEditor(
-                            university: plan.university, initial: plan),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Delete Plan',
-                      icon: const Icon(Icons.delete_outline_rounded, size: 20),
-                      onPressed: () =>
-                          _confirmDeletePlan(context, service, plan),
-                    ),
-                  ]),
-                  subtitle: Text(plan.university
-                      ? WeekParity.fromOdd(odd).englishWeekLabel
-                      : 'ETC · Every week'),
-                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
-                  children: [
-                    if (plan.university) ...[
-                      const Align(
-                        alignment: Alignment.centerLeft,
-                        child: Text('Current week',
-                            style: TextStyle(color: Colors.white70)),
-                      ),
-                      const SizedBox(height: 6),
-                      SegmentedButton<bool>(
-                        segments: [
-                          ButtonSegment(
-                              value: WeekParity.odd.isOdd,
-                              label: Text(WeekParity.odd.code)),
-                          ButtonSegment(
-                              value: WeekParity.even.isOdd,
-                              label: Text(WeekParity.even.code)),
-                        ],
-                        selected: {odd},
-                        onSelectionChanged: (value) async {
-                          try {
-                            if (cycle != null && cycle.isConfigured) {
-                              await cycle.chooseCurrentWeek(value.first);
-                            } else {
-                              await service.setCurrentWeek(plan, value.first);
-                            }
-                          } catch (error) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                    content:
-                                        Text('Could not change week: $error')),
-                              );
-                            }
-                          }
-                        },
-                      ),
-                      const Divider(height: 24),
-                    ],
-                    if (visible.isEmpty)
-                      const Text('No tasks this week.',
-                          style: TextStyle(color: Colors.white70))
-                    else
-                      for (final entry in visible)
-                        ListTile(
-                          dense: true,
-                          contentPadding: EdgeInsets.zero,
-                          leading: const Icon(Icons.checklist_rounded,
-                              color: AppTheme.purple),
-                          title: Text(entry.title),
-                          subtitle: Text(_entryLabel(entry, plan.university)),
+                child: Material(
+                  color: Colors.transparent,
+                  child: ExpansionTile(
+                    leading: Icon(
+                        plan.university
+                            ? Icons.school_outlined
+                            : Icons.edit_calendar_outlined,
+                        color: AppTheme.cyan),
+                    title: Row(children: [
+                      Expanded(
+                          child: Text(plan.name,
+                              maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      PlanExportButton(plan: plan),
+                      IconButton(
+                        tooltip: 'Edit Plan',
+                        icon: const Icon(Icons.edit_outlined, size: 20),
+                        onPressed: () => showModalBottomSheet<void>(
+                          context: context,
+                          isScrollControlled: true,
+                          backgroundColor: Colors.transparent,
+                          builder: (_) => _PlanEditor(
+                              university: plan.university, initial: plan),
                         ),
-                  ],
+                      ),
+                      IconButton(
+                        tooltip: 'Delete Plan',
+                        icon:
+                            const Icon(Icons.delete_outline_rounded, size: 20),
+                        onPressed: () =>
+                            _confirmDeletePlan(context, service, plan),
+                      ),
+                    ]),
+                    subtitle: Text(
+                        WeekParity.fromOdd(plan.anchorOdd).englishWeekLabel),
+                    childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                    children: [
+                      if (visible.isEmpty)
+                        const Text('No tasks this week.',
+                            style: TextStyle(color: Colors.white70))
+                      else
+                        for (final entry in visible)
+                          ListTile(
+                            dense: true,
+                            contentPadding: EdgeInsets.zero,
+                            leading: const Icon(Icons.checklist_rounded,
+                                color: AppTheme.purple),
+                            title: Text(entry.title),
+                            subtitle: Text(_entryLabel(entry, plan.university)),
+                          ),
+                    ],
+                  ),
                 ),
               );
             },

@@ -8,6 +8,7 @@ import '../models/task.dart';
 import 'backup_library.dart';
 import 'backup_policy.dart';
 import 'backup_sections.dart';
+import 'calendar_event_service.dart';
 import 'plan_service.dart';
 import 'storage_service.dart';
 import 'weekly_task_service.dart';
@@ -28,6 +29,7 @@ class ExportService {
     StorageService storage, {
     WeeklyTaskService? weeklyTasks,
     PlanService? plans,
+    CalendarEventService? calendarEvents,
   }) {
     final tasks = storage.getAllTasks();
     final recurringDefinitions = storage.getRecurringTasks();
@@ -36,12 +38,13 @@ class ExportService {
         weeklyTasks?.getCategories() ?? const <WeeklyCategory>[];
     final planDefinitions = plans?.plans ?? const <PlanDefinition>[];
     final occurrences = plans?.occurrences ?? const <String, String>{};
+    final reminders = calendarEvents?.events ?? const <CalendarEvent>[];
     if (tasks.isEmpty &&
         recurringDefinitions.isEmpty &&
         weekly.isEmpty &&
         weeklyCategories.isEmpty &&
         planDefinitions.isEmpty &&
-        occurrences.isEmpty) {
+        occurrences.isEmpty && reminders.isEmpty) {
       return null;
     }
 
@@ -68,6 +71,8 @@ class ExportService {
             weeklyCategories.map((category) => category.toJson()).toList(),
       if (plans != null) 'plans': planMaps,
       if (plans != null) 'planOccurrences': occurrenceMaps,
+      if (calendarEvents != null)
+        'reminderEvents': reminders.map((event) => event.toBackupJson()).toList(),
       'hiveRecords': [
         ...taskMaps.map((value) => {
               'box': 'tasks',
@@ -108,11 +113,13 @@ class ExportService {
     StorageService storage, {
     WeeklyTaskService? weeklyTasks,
     PlanService? plans,
+    CalendarEventService? calendarEvents,
   }) async {
     final contents = encodeBackup(
       storage,
       weeklyTasks: weeklyTasks,
       plans: plans,
+      calendarEvents: calendarEvents,
     );
     if (contents == null) return const ExportResult(ExportStatus.noData);
     final created = await BackupLibrary.instance.createNew(

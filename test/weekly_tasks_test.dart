@@ -78,6 +78,98 @@ class _WeeklyStore extends ChangeNotifier implements WeeklyTaskService {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  testWidgets(
+      'built-in categories stay above the divider when no custom categories exist',
+      (tester) async {
+    final weekly = _WeeklyStore();
+    addTearDown(weekly.dispose);
+    await tester.pumpWidget(ChangeNotifierProvider<WeeklyTaskService>.value(
+      value: weekly,
+      child: const MaterialApp(home: Scaffold(body: WeeklyTasksScreen())),
+    ));
+    await tester.pumpAndSettle();
+    final all = find.widgetWithText(ChoiceChip, 'All');
+    final uncategorized = find.widgetWithText(ChoiceChip, 'Uncategorized');
+    final divider = find.byKey(const ValueKey('weekly-category-divider'));
+    final create = find.widgetWithText(ActionChip, 'New category');
+    expect(tester.getTopLeft(all).dx,
+        lessThan(tester.getTopLeft(uncategorized).dx));
+    expect(tester.getBottomLeft(uncategorized).dy,
+        lessThan(tester.getCenter(divider).dy));
+    expect(tester.getTopLeft(create).dy,
+        greaterThan(tester.getCenter(divider).dy));
+  });
+
+  testWidgets('custom chips wrap below the divider and continue filtering',
+      (tester) async {
+    tester.view.physicalSize = const Size(320, 700);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final weekly = _WeeklyStore();
+    addTearDown(weekly.dispose);
+    weekly.categories.addAll([
+      WeeklyCategory(id: 'daily', name: 'DAILY'),
+      WeeklyCategory(id: 'mc', name: 'MC'),
+    ]);
+    weekly.tasks.addAll([
+      WeeklyTask(
+          title: 'Daily task',
+          targetPerWeek: 2,
+          weekKey: weeklyKey(DateTime.now()),
+          categoryId: 'daily'),
+      WeeklyTask(
+          title: 'MC task',
+          targetPerWeek: 2,
+          weekKey: weeklyKey(DateTime.now()),
+          categoryId: 'mc'),
+      WeeklyTask(
+          title: 'Other task',
+          targetPerWeek: 2,
+          weekKey: weeklyKey(DateTime.now())),
+    ]);
+    await tester.pumpWidget(ChangeNotifierProvider<WeeklyTaskService>.value(
+      value: weekly,
+      child: const MaterialApp(home: Scaffold(body: WeeklyTasksScreen())),
+    ));
+    await tester.pumpAndSettle();
+    final divider = find.byKey(const ValueKey('weekly-category-divider'));
+    final daily = find.widgetWithText(ChoiceChip, 'DAILY');
+    final mc = find.widgetWithText(ChoiceChip, 'MC');
+    final create = find.widgetWithText(ActionChip, 'New category');
+    final line = tester.getCenter(divider).dy;
+    expect(
+        tester
+            .getBottomLeft(find.widgetWithText(ChoiceChip, 'Uncategorized'))
+            .dy,
+        lessThan(line));
+    for (final chip in [daily, mc, create]) {
+      expect(tester.getTopLeft(chip).dy, greaterThan(line));
+    }
+    expect(tester.getTopLeft(daily).dx, lessThan(tester.getTopLeft(mc).dx));
+    await tester.tap(daily);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ChoiceChip>(daily).selected, isTrue);
+    expect(find.text('Daily task'), findsOneWidget);
+    expect(find.text('MC task'), findsNothing);
+    expect(find.text('Other task'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'Uncategorized'));
+    await tester.pumpAndSettle();
+    expect(find.text('Other task'), findsOneWidget);
+    expect(find.text('Daily task'), findsNothing);
+    await tester.tap(find.widgetWithText(ChoiceChip, 'All'));
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'All'))
+            .selected,
+        isTrue);
+    await tester.scrollUntilVisible(find.text('Daily task'), 200);
+    expect(find.text('Daily task'), findsOneWidget);
+    await tester.scrollUntilVisible(find.text('MC task'), 200);
+    expect(find.text('MC task'), findsOneWidget);
+  });
+
   test('Saturday week keys and bounded weekly progress survive rollover',
       () async {
     final directory = await Directory.systemTemp.createTemp('twince_weekly_');

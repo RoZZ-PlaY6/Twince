@@ -1,4 +1,5 @@
 import 'import_service.dart';
+import 'calendar_event_service.dart';
 import 'plan_service.dart';
 import 'storage_service.dart';
 import 'weekly_task_service.dart';
@@ -12,6 +13,7 @@ class ImportService {
     String jsonContent, {
     WeeklyTaskService? weeklyTasks,
     PlanService? plans,
+    CalendarEventService? calendarEvents,
   }) async {
     return const ImportResult(ImportStatus.unavailable);
   }
@@ -20,6 +22,7 @@ class ImportService {
     StorageService storage, {
     WeeklyTaskService? weeklyTasks,
     PlanService? plans,
+    CalendarEventService? calendarEvents,
   }) async {
     return const ImportResult(ImportStatus.unavailable);
   }

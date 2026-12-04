@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../models/task.dart';
 import '../services/browser_notification.dart';
 import '../services/backup_library.dart';
+import '../services/calendar_event_service.dart';
 import '../services/export_service.dart';
 import '../services/notification_service.dart';
 import '../services/storage_service.dart';
@@ -20,6 +21,7 @@ import 'add_task_bottom_sheet.dart';
 import 'analytics_screen.dart';
 import 'history_screen.dart';
 import 'plan_screen.dart';
+import 'reminder_screen.dart';
 import 'settings_screen.dart';
 import 'weekly_tasks_screen.dart';
 
@@ -95,6 +97,7 @@ class _HomeScreenState extends State<HomeScreen> {
                     return WeeklyTasksScreen(addButtonKey: _addTaskButtonKey);
                   }
                   if (_destination == 3) return const SettingsScreen();
+                  if (_destination == 4) return const ReminderScreen();
                   return TabBarView(children: [
                     _taskList(context, storage, tasks, TaskStatus.pending),
                     _taskList(context, storage, tasks, TaskStatus.completed),
@@ -104,7 +107,7 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
-          floatingActionButton: _destination == 3
+          floatingActionButton: _destination == 3 || _destination == 4
               ? null
               : Container(
                   key: _addTaskButtonKey,
@@ -358,6 +361,12 @@ class _HomeScreenState extends State<HomeScreen> {
           icon: Icons.event_note_outlined,
           selectedIcon: Icons.event_note_rounded,
         ),
+        _bottomItem(
+          index: 4,
+          label: 'Reminder',
+          icon: Icons.event_outlined,
+          selectedIcon: Icons.event,
+        ),
       ];
 
   Widget _bottomItem({
@@ -376,7 +385,7 @@ class _HomeScreenState extends State<HomeScreen> {
           children: [
             AnimatedContainer(
               duration: const Duration(milliseconds: 220),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(22),
                 gradient: selected
@@ -398,15 +407,20 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ),
             const SizedBox(height: 2),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: selected ? Colors.white : Colors.white70,
-                fontSize: 11,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: selected ? Colors.white : Colors.white70,
+                    fontSize: 11,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 2),
@@ -635,7 +649,8 @@ class _HomeScreenState extends State<HomeScreen> {
     String message;
     try {
       final storage = context.read<StorageService>();
-      final result = await ExportService.instance.exportAndShare(storage);
+      final result = await ExportService.instance.exportAndShare(storage,
+          calendarEvents: context.read<CalendarEventService>());
       message = switch (result.status) {
         ExportStatus.shared => 'Backup created and shared.',
         ExportStatus.noData => 'No data to back up.',
@@ -699,17 +714,29 @@ class _TwinceWordmark extends StatefulWidget {
 
 class _TwinceWordmarkState extends State<_TwinceWordmark>
     with SingleTickerProviderStateMixin {
-  static const _label = Text(
-    'TWINCE',
-    style: TextStyle(
-      fontWeight: FontWeight.w900,
-      letterSpacing: 2.4,
-      fontSize: 17,
-      color: Colors.white,
-      shadows: [
-        Shadow(color: Color(0x73FFFFFF), blurRadius: 3.5),
-      ],
-    ),
+  static const _style = TextStyle(
+    fontFamily: AppTheme.englishFontFamily,
+    fontWeight: FontWeight.w900,
+    letterSpacing: 0.935,
+    fontSize: 17,
+    color: Colors.white,
+  );
+  static const _gradient = LinearGradient(
+    colors: [
+      Color(0xFF00DFF3),
+      Color(0xFF237CFF),
+      Color(0xFF854BFF),
+      Color(0xFFFF3DF2),
+      Color(0xFF237CFF),
+      Color(0xFF00DFF3),
+      Color(0xFF237CFF),
+      Color(0xFF854BFF),
+      Color(0xFFFF3DF2),
+      Color(0xFF237CFF),
+      Color(0xFF00DFF3),
+    ],
+    stops: [0, .1, .2, .3, .4, .5, .6, .7, .8, .9, 1],
+    tileMode: TileMode.repeated,
   );
 
   late final AnimationController _cycle;
@@ -720,7 +747,7 @@ class _TwinceWordmarkState extends State<_TwinceWordmark>
     super.initState();
     _cycle = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 9),
+      duration: const Duration(seconds: 13),
     );
   }
 
@@ -739,21 +766,20 @@ class _TwinceWordmarkState extends State<_TwinceWordmark>
   }
 
   Shader _shader(Rect bounds) {
-    if (_reduceMotion == true) {
-      return const LinearGradient(
-        colors: [AppTheme.cyan, AppTheme.blue],
-      ).createShader(bounds);
-    }
-    return LinearGradient(
-      colors: const [
-        AppTheme.cyan,
-        AppTheme.purple,
-        AppTheme.blue,
-        AppTheme.cyan,
-      ],
-      tileMode: TileMode.repeated,
-      transform: _WordmarkShift(_cycle.value),
-    ).createShader(bounds);
+    final shift = bounds.width * _cycle.value;
+    return _gradient.createShader(Rect.fromLTWH(
+      bounds.left - shift,
+      bounds.top,
+      bounds.width * 2,
+      bounds.height,
+    ));
+  }
+
+  Color _glow(List<Color> colors) {
+    final position = _cycle.value * 4;
+    final index = position.floor().clamp(0, 3);
+    return Color.lerp(colors[index], colors[index + 1],
+        Curves.easeInOut.transform(position - index))!;
   }
 
   @override
@@ -767,25 +793,50 @@ class _TwinceWordmarkState extends State<_TwinceWordmark>
     return RepaintBoundary(
       child: AnimatedBuilder(
         animation: _cycle,
-        builder: (context, child) => ShaderMask(
-          blendMode: BlendMode.srcIn,
-          shaderCallback: _shader,
-          child: child,
+        builder: (context, child) => Stack(
+          clipBehavior: Clip.none,
+          children: [
+            ExcludeSemantics(
+              child: Text(
+                'TWINCE',
+                textDirection: TextDirection.ltr,
+                maxLines: 1,
+                style: _style.copyWith(color: Colors.transparent, shadows: [
+                  Shadow(
+                    color: _glow(const [
+                      Color(0x4000DFF3),
+                      Color(0x40237CFF),
+                      Color(0x3D854BFF),
+                      Color(0x3D237CFF),
+                      Color(0x4000DFF3)
+                    ]),
+                    blurRadius: 3,
+                  ),
+                  Shadow(
+                    color: _glow(const [
+                      Color(0x29237CFF),
+                      Color(0x29854BFF),
+                      Color(0x1FFF3DF2),
+                      Color(0x2900DFF3),
+                      Color(0x29237CFF)
+                    ]),
+                    blurRadius: 7,
+                  ),
+                ]),
+              ),
+            ),
+            ShaderMask(
+              blendMode: BlendMode.srcIn,
+              shaderCallback: _shader,
+              child: child,
+            ),
+          ],
         ),
-        child: _label,
+        child: const Text('TWINCE',
+            textDirection: TextDirection.ltr, maxLines: 1, style: _style),
       ),
     );
   }
-}
-
-class _WordmarkShift extends GradientTransform {
-  const _WordmarkShift(this.turns);
-
-  final double turns;
-
-  @override
-  Matrix4? transform(Rect bounds, {TextDirection? textDirection}) =>
-      Matrix4.translationValues(-bounds.width * turns, 0, 0);
 }
 
 class _NeonWavePainter extends CustomPainter {

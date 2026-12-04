@@ -92,6 +92,49 @@ class NotificationService {
     }
   }
 
+  Future<void> cancelCalendarEvent(int id) async {
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      await _plugin.cancel(id);
+    }
+  }
+
+  Future<void> scheduleCalendarEvent({
+    required int id,
+    required String title,
+    required String body,
+    required DateTime when,
+  }) async {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
+      throw UnsupportedError(
+          'Scheduled event notifications are unavailable on this platform.');
+    }
+    await initialize();
+    final android = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    if (android == null ||
+        await android.requestNotificationsPermission() == false ||
+        await android.areNotificationsEnabled() == false) {
+      throw StateError('Notification permission denied.');
+    }
+    await _plugin.zonedSchedule(
+      id,
+      title,
+      body,
+      tz.TZDateTime.from(when, tz.UTC),
+      const NotificationDetails(
+        android: AndroidNotificationDetails(
+          'twince_calendar_events',
+          'Calendar events',
+          channelDescription: 'Reminders for calendar events',
+          importance: Importance.high,
+          priority: Priority.high,
+        ),
+      ),
+      payload: 'calendar:$id',
+      androidScheduleMode: AndroidScheduleMode.inexactAllowWhileIdle,
+    );
+  }
+
   /// Shows an immediate, user-triggered notification (no exact alarm needed).
   Future<bool> showTest(String title, String body) async {
     if (!kIsWeb) {

@@ -681,6 +681,18 @@ class _WeeklyTasksScreenState extends State<WeeklyTasksScreen> {
                 selected: filter == '',
                 onSelected: () => setState(() => _categoryFilter = ''),
               ),
+            ],
+          ),
+          Divider(
+            key: const ValueKey('weekly-category-divider'),
+            height: 24,
+            thickness: 1,
+            color: AppTheme.cyan.withValues(alpha: 0.25),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
               for (final category in categories)
                 _categoryChip(
                   label: category.name,
