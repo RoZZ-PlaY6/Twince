@@ -6,9 +6,14 @@ import 'package:provider/provider.dart';
 
 import '../models/task.dart';
 import '../services/browser_notification.dart';
+import '../services/backup_library.dart';
+import '../services/calendar_event_service.dart';
+import '../services/export_service.dart';
 import '../services/notification_service.dart';
 import '../services/storage_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/material_icon.dart';
+import '../widgets/history_record_icon.dart';
 import '../widgets/task_card.dart';
 import '../widgets/test_notification_dialog.dart';
 import '../widgets/export_backup_button.dart';
@@ -16,6 +21,7 @@ import 'add_task_bottom_sheet.dart';
 import 'analytics_screen.dart';
 import 'history_screen.dart';
 import 'plan_screen.dart';
+import 'reminder_screen.dart';
 import 'settings_screen.dart';
 import 'weekly_tasks_screen.dart';
 
@@ -34,17 +40,6 @@ List<Task> activeAlarmedTasks(List<Task> tasks, {DateTime? now}) {
 List<Task> standardTasksByStatus(List<Task> tasks, TaskStatus status) =>
     tasks.where((task) => task.status == status).toList();
 
-/// Web icon subsets omit Material Symbols above U+FFFF, so those navigation
-/// glyphs draw on Android and stay blank in a web build. The BMP code point is
-/// the same symbol.
-@visibleForTesting
-IconData navigationIconForPlatform(IconData icon, {required bool web}) {
-  if (!web || icon.codePoint <= 0xFFFF) return icon;
-  if (icon.codePoint == Icons.settings_rounded.codePoint) return Icons.settings;
-  if (icon.codePoint == Icons.task_alt_rounded.codePoint) return Icons.task_alt;
-  return icon;
-}
-
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
 
@@ -53,14 +48,33 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  final GlobalKey _addTaskButtonKey = GlobalKey();
   int _destination = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        await BackupLibrary.instance.ensureAndroidFolder();
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('$error')),
+          );
+        }
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) => DefaultTabController(
         length: 3,
         child: Scaffold(
           extendBody: true,
-          backgroundColor: const Color(0xFF030A19),
+          backgroundColor: AppTheme.isChristmas(context)
+              ? Colors.transparent
+              : const Color(0xFF030A19),
           appBar: PreferredSize(
             preferredSize: Size.fromHeight(_destination == 0 ? 112 : 64),
             child: _glassTopBar(context),
@@ -68,18 +82,22 @@ class _HomeScreenState extends State<HomeScreen> {
           body: Stack(
             fit: StackFit.expand,
             children: [
-              const ColoredBox(color: Color(0xFF030A19)),
-              const IgnorePointer(
-                  child: CustomPaint(painter: _NeonWavePainter())),
+              if (!AppTheme.isChristmas(context))
+                const ColoredBox(color: Color(0xFF030A19)),
+              if (!AppTheme.isChristmas(context))
+                const IgnorePointer(
+                    child: CustomPaint(painter: _NeonWavePainter())),
               Consumer<StorageService>(
                 builder: (context, storage, _) {
                   final tasks = storage.getAllTasks();
-                  if (_destination == 4) return const PlanScreen();
                   if (_destination == 2) {
-                    return const AnalyticsScreen(embedded: true);
+                    return const PlanScreen();
                   }
-                  if (_destination == 1) return const WeeklyTasksScreen();
+                  if (_destination == 1) {
+                    return WeeklyTasksScreen(addButtonKey: _addTaskButtonKey);
+                  }
                   if (_destination == 3) return const SettingsScreen();
+                  if (_destination == 4) return const ReminderScreen();
                   return TabBarView(children: [
                     _taskList(context, storage, tasks, TaskStatus.pending),
                     _taskList(context, storage, tasks, TaskStatus.completed),
@@ -89,9 +107,10 @@ class _HomeScreenState extends State<HomeScreen> {
               ),
             ],
           ),
-          floatingActionButton: _destination == 3 || _destination == 2
+          floatingActionButton: _destination == 3 || _destination == 4
               ? null
               : Container(
+                  key: _addTaskButtonKey,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(28),
                     gradient: const LinearGradient(
@@ -113,22 +132,26 @@ class _HomeScreenState extends State<HomeScreen> {
                   child: FloatingActionButton.extended(
                     elevation: 0,
                     backgroundColor: Colors.transparent,
-                    onPressed: () => _destination == 4
-                        ? showAddPlanFlow(context)
-                        : _destination == 1
-                            ? showWeeklyTaskSheet(context)
-                            : showModalBottomSheet<void>(
-                                context: context,
-                                isScrollControlled: true,
-                                showDragHandle: true,
-                                builder: (_) => AddTaskBottomSheet(
-                                  storage: context.read<StorageService>(),
-                                  initialAlarmEnabled: false,
-                                ),
-                              ),
-                    icon: const Icon(Icons.add_rounded),
+                    onPressed: () {
+                      if (_destination == 2) {
+                        showAddPlanFlow(context);
+                      } else if (_destination == 1) {
+                        showWeeklyTaskSheet(context);
+                      } else {
+                        showModalBottomSheet<void>(
+                          context: context,
+                          isScrollControlled: true,
+                          showDragHandle: true,
+                          builder: (_) => AddTaskBottomSheet(
+                            storage: context.read<StorageService>(),
+                            initialAlarmEnabled: false,
+                          ),
+                        );
+                      }
+                    },
+                    icon: const MaterialIcon(Icons.add_rounded),
                     label: Text(
-                      _destination == 4
+                      _destination == 2
                           ? 'Add Plan'
                           : _destination == 1
                               ? 'Add Weekly Task'
@@ -147,7 +170,9 @@ class _HomeScreenState extends State<HomeScreen> {
           filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
           child: Container(
             decoration: BoxDecoration(
-              color: const Color(0xFF030A19),
+              color: AppTheme.isChristmas(context)
+                  ? const Color(0xB3120D27)
+                  : const Color(0xFF030A19),
               border: Border(
                 bottom: BorderSide(
                   color: AppTheme.cyan.withValues(alpha: 0.65),
@@ -176,43 +201,16 @@ class _HomeScreenState extends State<HomeScreen> {
                       children: [
                         const Padding(
                           padding: EdgeInsets.only(left: 18),
-                          child: Text(
-                            'TWINCE',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w900,
-                              letterSpacing: 2.4,
-                              color: AppTheme.cyan,
-                              fontSize: 17,
+                          child: _TwinceWordmark(),
+                        ),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            scrollDirection: Axis.horizontal,
+                            reverse: true,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: _topActions(),
                             ),
-                          ),
-                        ),
-                        const Spacer(),
-                        IconButton(
-                          tooltip: 'Plan',
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.event_note_outlined,
-                              color: AppTheme.cyan),
-                          onPressed: () => setState(() => _destination = 4),
-                        ),
-                        const ExportBackupButton(),
-                        IconButton(
-                          tooltip: 'History',
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.history, color: AppTheme.cyan),
-                          onPressed: () => Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                                builder: (_) => const HistoryScreen()),
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Test notification',
-                          visualDensity: VisualDensity.compact,
-                          icon: const Icon(Icons.notifications_outlined,
-                              color: AppTheme.cyan),
-                          onPressed: () => showDialog<void>(
-                            context: context,
-                            builder: (_) => TestNotificationDialog(
-                                onSend: _sendTestNotification),
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -272,7 +270,9 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Container(
               height: 70,
               decoration: BoxDecoration(
-                color: const Color(0xDE0A162D),
+                color: AppTheme.isChristmas(context)
+                    ? const Color(0xE6211344)
+                    : const Color(0xDE0A162D),
                 borderRadius: BorderRadius.circular(22),
                 border: Border.all(
                   color: AppTheme.cyan.withValues(alpha: 0.62),
@@ -285,55 +285,107 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ],
               ),
-              child: Row(
-                children: [
-                  _bottomItem(
-                    index: 3,
-                    label: 'Settings',
-                    icon: Icons.settings_outlined,
-                    selectedIcon: Icons.settings_rounded,
-                  ),
-                  _bottomItem(
-                    index: 0,
-                    label: 'Tasks',
-                    icon: Icons.task_alt_outlined,
-                    selectedIcon: Icons.task_alt_rounded,
-                  ),
-                  _bottomItem(
-                    index: 1,
-                    label: 'Weekly Tasks',
-                    icon: Icons.date_range_outlined,
-                    selectedIcon: Icons.date_range_rounded,
-                  ),
-                  _bottomItem(
-                    index: 2,
-                    label: 'Analytics',
-                    icon: Icons.insights_outlined,
-                    selectedIcon: Icons.insights_rounded,
-                  ),
-                ],
-              ),
+              child: Row(children: _bottomDestinations()),
             ),
           ),
         ),
       );
 
+  List<Widget> _topActions() => [
+        IconButton(
+          tooltip: 'Analytics',
+          visualDensity: VisualDensity.compact,
+          icon:
+              const MaterialIcon(Icons.insights_outlined, color: AppTheme.cyan),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+                builder: (_) => const AnalyticsScreen(embedded: false)),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Import Backup',
+          visualDensity: VisualDensity.compact,
+          icon:
+              const MaterialIcon(Icons.restore_outlined, color: AppTheme.cyan),
+          onPressed: () => openImportBackup(context),
+        ),
+        IconButton(
+          tooltip: 'Export Data',
+          visualDensity: VisualDensity.compact,
+          icon: const MaterialIcon(Icons.backup_outlined, color: AppTheme.cyan),
+          onPressed: () => openExportBackup(context, onExport: _exportData),
+        ),
+        IconButton(
+          tooltip: 'History',
+          visualDensity: VisualDensity.compact,
+          icon: const HistoryRecordIcon(color: AppTheme.cyan),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(builder: (_) => const HistoryScreen()),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Test notification',
+          visualDensity: VisualDensity.compact,
+          icon: const MaterialIcon(Icons.notifications_outlined,
+              color: AppTheme.cyan),
+          onPressed: () => showDialog<void>(
+            context: context,
+            builder: (_) =>
+                TestNotificationDialog(onSend: _sendTestNotification),
+          ),
+        ),
+      ];
+
+  List<Widget> _bottomDestinations() => [
+        _bottomItem(
+          index: 3,
+          label: 'Settings',
+          icon: Icons.settings_outlined,
+          selectedIcon: Icons.settings_rounded,
+        ),
+        _bottomItem(
+          index: 0,
+          label: 'Tasks',
+          icon: Icons.task_alt_outlined,
+          selectedIcon: Icons.task_alt_rounded,
+        ),
+        _bottomItem(
+          index: 1,
+          label: 'Weekly Tasks',
+          icon: Icons.date_range_outlined,
+          selectedIcon: Icons.date_range_rounded,
+        ),
+        _bottomItem(
+          index: 2,
+          label: 'Plan',
+          icon: Icons.event_note_outlined,
+          selectedIcon: Icons.event_note_rounded,
+        ),
+        _bottomItem(
+          index: 4,
+          label: 'Reminder',
+          icon: Icons.event_outlined,
+          selectedIcon: Icons.event,
+        ),
+      ];
+
   Widget _bottomItem({
-    required int index,
+    int? index,
     required String label,
     required IconData icon,
     required IconData selectedIcon,
+    VoidCallback? onPressed,
   }) {
-    final selected = _destination == index;
+    final selected = index != null && _destination == index;
     return Expanded(
       child: InkWell(
-        onTap: () => setState(() => _destination = index),
+        onTap: onPressed ?? () => setState(() => _destination = index!),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
             AnimatedContainer(
               duration: const Duration(milliseconds: 220),
-              padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 5),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(22),
                 gradient: selected
@@ -348,25 +400,27 @@ class _HomeScreenState extends State<HomeScreen> {
                     ? Border.all(color: AppTheme.purple.withValues(alpha: 0.5))
                     : null,
               ),
-              child: Icon(
-                navigationIconForPlatform(
-                  selected ? selectedIcon : icon,
-                  web: kIsWeb,
-                ),
+              child: MaterialIcon(
+                selected ? selectedIcon : icon,
                 size: 20,
                 color: selected ? Colors.white : Colors.white70,
               ),
             ),
             const SizedBox(height: 2),
-            Text(
-              label,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: selected ? Colors.white : Colors.white70,
-                fontSize: 11,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  label,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: selected ? Colors.white : Colors.white70,
+                    fontSize: 11,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
+                ),
               ),
             ),
             const SizedBox(height: 2),
@@ -482,7 +536,7 @@ class _HomeScreenState extends State<HomeScreen> {
           child: ExpansionTile(
             key: PageStorageKey(
                 'recurring-${status.name}-${group.definitionId}'),
-            leading: Icon(Icons.repeat_rounded, color: accent),
+            leading: MaterialIcon(Icons.repeat_rounded, color: accent),
             iconColor: accent,
             collapsedIconColor: accent,
             shape: const Border(),
@@ -503,7 +557,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       foregroundColor: accent,
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                     ),
-                    icon: const Icon(Icons.edit_rounded, size: 18),
+                    icon: const MaterialIcon(Icons.edit_rounded, size: 18),
                     label: const Text('Edit all'),
                     onPressed: () => showModalBottomSheet<void>(
                       context: context,
@@ -518,12 +572,12 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 PopupMenuButton<String>(
                   tooltip: 'Recurring task actions',
-                  icon: const Icon(Icons.more_vert_rounded, size: 20),
+                  icon: const MaterialIcon(Icons.more_vert_rounded, size: 20),
                   itemBuilder: (_) => const [
                     PopupMenuItem(
                       value: 'deleteAll',
                       child: Row(children: [
-                        Icon(Icons.delete_outline_rounded, size: 18),
+                        MaterialIcon(Icons.delete_outline_rounded, size: 18),
                         SizedBox(width: 8),
                         Text('Delete all'),
                       ]),
@@ -591,6 +645,25 @@ class _HomeScreenState extends State<HomeScreen> {
     return NotificationService.instance.showTest(title, body);
   }
 
+  Future<void> _exportData() async {
+    String message;
+    try {
+      final storage = context.read<StorageService>();
+      final result = await ExportService.instance.exportAndShare(storage,
+          calendarEvents: context.read<CalendarEventService>());
+      message = switch (result.status) {
+        ExportStatus.shared => 'Backup created and shared.',
+        ExportStatus.noData => 'No data to back up.',
+        ExportStatus.unavailable => 'Export is unavailable on this platform.',
+      };
+    } catch (error) {
+      message = 'Backup failed: $error';
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
   Future<void> _perform(BuildContext context, Future<void> action) async {
     try {
       await action;
@@ -632,6 +705,140 @@ class _RecurringOccurrences {
   final List<Task> occurrences;
 }
 
+class _TwinceWordmark extends StatefulWidget {
+  const _TwinceWordmark();
+
+  @override
+  State<_TwinceWordmark> createState() => _TwinceWordmarkState();
+}
+
+class _TwinceWordmarkState extends State<_TwinceWordmark>
+    with SingleTickerProviderStateMixin {
+  static const _style = TextStyle(
+    fontFamily: AppTheme.englishFontFamily,
+    fontWeight: FontWeight.w900,
+    letterSpacing: 0.935,
+    fontSize: 17,
+    color: Colors.white,
+  );
+  static const _gradient = LinearGradient(
+    colors: [
+      Color(0xFF00DFF3),
+      Color(0xFF237CFF),
+      Color(0xFF854BFF),
+      Color(0xFFFF3DF2),
+      Color(0xFF237CFF),
+      Color(0xFF00DFF3),
+      Color(0xFF237CFF),
+      Color(0xFF854BFF),
+      Color(0xFFFF3DF2),
+      Color(0xFF237CFF),
+      Color(0xFF00DFF3),
+    ],
+    stops: [0, .1, .2, .3, .4, .5, .6, .7, .8, .9, 1],
+    tileMode: TileMode.repeated,
+  );
+
+  late final AnimationController _cycle;
+  bool? _reduceMotion;
+
+  @override
+  void initState() {
+    super.initState();
+    _cycle = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 13),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.disableAnimationsOf(context);
+    if (_reduceMotion == reduce) return;
+    _reduceMotion = reduce;
+    if (reduce) {
+      _cycle.stop();
+      _cycle.value = 0;
+    } else if (!_cycle.isAnimating) {
+      _cycle.repeat();
+    }
+  }
+
+  Shader _shader(Rect bounds) {
+    final shift = bounds.width * _cycle.value;
+    return _gradient.createShader(Rect.fromLTWH(
+      bounds.left - shift,
+      bounds.top,
+      bounds.width * 2,
+      bounds.height,
+    ));
+  }
+
+  Color _glow(List<Color> colors) {
+    final position = _cycle.value * 4;
+    final index = position.floor().clamp(0, 3);
+    return Color.lerp(colors[index], colors[index + 1],
+        Curves.easeInOut.transform(position - index))!;
+  }
+
+  @override
+  void dispose() {
+    _cycle.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: _cycle,
+        builder: (context, child) => Stack(
+          clipBehavior: Clip.none,
+          children: [
+            ExcludeSemantics(
+              child: Text(
+                'TWINCE',
+                textDirection: TextDirection.ltr,
+                maxLines: 1,
+                style: _style.copyWith(color: Colors.transparent, shadows: [
+                  Shadow(
+                    color: _glow(const [
+                      Color(0x4000DFF3),
+                      Color(0x40237CFF),
+                      Color(0x3D854BFF),
+                      Color(0x3D237CFF),
+                      Color(0x4000DFF3)
+                    ]),
+                    blurRadius: 3,
+                  ),
+                  Shadow(
+                    color: _glow(const [
+                      Color(0x29237CFF),
+                      Color(0x29854BFF),
+                      Color(0x1FFF3DF2),
+                      Color(0x2900DFF3),
+                      Color(0x29237CFF)
+                    ]),
+                    blurRadius: 7,
+                  ),
+                ]),
+              ),
+            ),
+            ShaderMask(
+              blendMode: BlendMode.srcIn,
+              shaderCallback: _shader,
+              child: child,
+            ),
+          ],
+        ),
+        child: const Text('TWINCE',
+            textDirection: TextDirection.ltr, maxLines: 1, style: _style),
+      ),
+    );
+  }
+}
+
 class _NeonWavePainter extends CustomPainter {
   const _NeonWavePainter();
 
@@ -651,46 +858,6 @@ class _NeonWavePainter extends CustomPainter {
         ),
       );
     canvas.drawRect(Offset.zero & size, ambient);
-
-    void wave({
-      required double y,
-      required Color color,
-      required double bend,
-      required double width,
-    }) {
-      final path = Path()
-        ..moveTo(-size.width * 0.08, y)
-        ..cubicTo(
-          size.width * 0.18,
-          y - bend,
-          size.width * 0.48,
-          y + bend,
-          size.width * 1.08,
-          y - bend * 0.45,
-        );
-      canvas.drawPath(
-        path,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = width * 7
-          ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 24)
-          ..color = color.withValues(alpha: 0.08),
-      );
-      canvas.drawPath(
-        path,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = width
-          ..color = color.withValues(alpha: 0.65),
-      );
-    }
-
-    wave(
-      y: size.height * 0.2,
-      color: AppTheme.cyan,
-      bend: size.height * 0.08,
-      width: 0.7,
-    );
   }
 
   @override

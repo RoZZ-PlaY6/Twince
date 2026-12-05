@@ -8,8 +8,12 @@ import 'package:flutter/services.dart';
 import '../models/recurring_task.dart';
 import '../models/task.dart';
 import 'backup_library.dart';
+import 'backup_sections.dart';
+import 'calendar_event_service.dart';
 import 'import_service.dart';
+import 'plan_service.dart';
 import 'storage_service.dart';
+import 'weekly_task_service.dart';
 
 class ImportService {
   ImportService._();
@@ -17,7 +21,12 @@ class ImportService {
   static const _channel = MethodChannel('twince/import');
 
   Future<ImportResult> importFromJson(
-      StorageService storage, String jsonContent) async {
+    StorageService storage,
+    String jsonContent, {
+    WeeklyTaskService? weeklyTasks,
+    PlanService? plans,
+    CalendarEventService? calendarEvents,
+  }) async {
     Map<String, dynamic> payload;
     try {
       payload = jsonDecode(jsonContent) as Map<String, dynamic>;
@@ -31,8 +40,17 @@ class ImportService {
       return const ImportResult(ImportStatus.invalidFormat);
     }
 
+    List<Map<String, dynamic>>? reminders;
+    try {
+      if (payload.containsKey('reminderEvents')) {
+        reminders = CalendarEventService.validateBackup(payload['reminderEvents']);
+        if (calendarEvents == null) return const ImportResult(ImportStatus.unavailable);
+      }
+    } catch (_) {
+      return const ImportResult(ImportStatus.invalidFormat);
+    }
     final hiveRecords = payload['hiveRecords'] as List?;
-    if (hiveRecords == null || hiveRecords.isEmpty) {
+    if (hiveRecords == null || (hiveRecords.isEmpty && (reminders == null || reminders.isEmpty))) {
       return const ImportResult(ImportStatus.noData);
     }
 
@@ -76,11 +94,19 @@ class ImportService {
       // Regenerate recurring instances after import
       await storage.generateRecurringInstances();
       await storage.reconcile();
+      await restoreBackupSections(
+        payload,
+        weeklyTasks: weeklyTasks,
+        plans: plans,
+      );
 
+      final reminderWarning = reminders != null &&
+          !await calendarEvents!.restoreBackup(reminders);
       return ImportResult(
         ImportStatus.success,
         tasksImported: tasksImported,
         recurringImported: recurringImported,
+        reminderNotificationWarning: reminderWarning,
       );
     } catch (e) {
       debugPrint('Import failed: $e');
@@ -88,12 +114,23 @@ class ImportService {
     }
   }
 
-  Future<ImportResult> pickAndImport(StorageService storage) async {
+  Future<ImportResult> pickAndImport(
+    StorageService storage, {
+    WeeklyTaskService? weeklyTasks,
+    PlanService? plans,
+    CalendarEventService? calendarEvents,
+  }) async {
     try {
       final picked =
           Platform.isAndroid ? await _pickAndroid() : await _pickDesktop();
       if (picked == null) return const ImportResult(ImportStatus.cancelled);
-      final imported = await importFromJson(storage, picked.content);
+      final imported = await importFromJson(
+        storage,
+        picked.content,
+        weeklyTasks: weeklyTasks,
+        plans: plans,
+        calendarEvents: calendarEvents,
+      );
       if (imported.status != ImportStatus.success) return imported;
       String? backupName;
       var backupWritable = false;
@@ -115,6 +152,7 @@ class ImportService {
         recurringImported: imported.recurringImported,
         backupName: backupName,
         backupWritable: backupWritable,
+        reminderNotificationWarning: imported.reminderNotificationWarning,
       );
     } on PlatformException catch (e) {
       if (e.code == 'CANCELLED') {
