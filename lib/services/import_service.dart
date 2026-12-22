@@ -11,10 +11,12 @@ class ImportResult {
     this.recurringImported = 0,
     this.backupName,
     this.backupWritable = false,
+    this.reminderNotificationWarning = false,
   });
   final ImportStatus status;
   final int tasksImported;
   final int recurringImported;
   final String? backupName;
   final bool backupWritable;
+  final bool reminderNotificationWarning;
 }
