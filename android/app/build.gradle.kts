@@ -29,11 +29,34 @@ android {
         multiDexEnabled = true
     }
 
+    signingConfigs {
+        create("persistentRelease") {
+            System.getenv("ANDROID_KEYSTORE_PATH")?.let { storeFile = file(it) }
+            storePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
+            keyAlias = System.getenv("ANDROID_KEY_ALIAS")
+            keyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+        }
+    }
+
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("persistentRelease")
             isMinifyEnabled = false
             isShrinkResources = false
+        }
+    }
+}
+
+tasks.configureEach {
+    if (name == "validateSigningRelease") {
+        doFirst {
+            listOf("ANDROID_KEYSTORE_PATH", "ANDROID_KEYSTORE_PASSWORD", "ANDROID_KEY_ALIAS", "ANDROID_KEY_PASSWORD", "ANDROID_RELEASE_VERSION_CODE").forEach {
+                require(!System.getenv(it).isNullOrBlank()) { "$it is required for a release build" }
+            }
+            val code = System.getenv("ANDROID_RELEASE_VERSION_CODE").toIntOrNull()
+            require(code != null && code > 0 && code == flutter.versionCode) {
+                "Pass ANDROID_RELEASE_VERSION_CODE as Flutter --build-number for release builds"
+            }
         }
     }
 }
