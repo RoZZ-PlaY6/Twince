@@ -51,8 +51,10 @@ class WeeklyTask {
     required this.weekKey,
     this.categoryId,
     Map<String, WeeklyResult>? history,
+    Set<String>? excludedWeeks,
   })  : id = id ?? const Uuid().v4(),
-        history = history ?? {} {
+        history = history ?? {},
+        excludedWeeks = excludedWeeks ?? {} {
     if (title.trim().isEmpty ||
         targetPerWeek < 1 ||
         doneThisWeek < 0 ||
@@ -71,8 +73,11 @@ class WeeklyTask {
   /// Null when the task is not assigned to a user-defined category.
   final String? categoryId;
   final Map<String, WeeklyResult> history;
+  final Set<String> excludedWeeks;
 
-  WeeklyResult resultFor(String key) => key == weekKey
+  WeeklyResult resultFor(String key) => excludedWeeks.contains(key)
+      ? const WeeklyResult(0, 0)
+      : key == weekKey
       ? WeeklyResult(doneThisWeek, targetPerWeek)
       : history[key] ?? const WeeklyResult(0, 0);
 
@@ -83,7 +88,8 @@ class WeeklyTask {
           int? doneThisWeek,
           String? weekKey,
           Object? categoryId = _keepCategory,
-          Map<String, WeeklyResult>? history}) =>
+          Map<String, WeeklyResult>? history,
+          Set<String>? excludedWeeks}) =>
       WeeklyTask(
         id: id,
         title: title ?? this.title,
@@ -95,6 +101,7 @@ class WeeklyTask {
             ? this.categoryId
             : categoryId as String?,
         history: history ?? this.history,
+        excludedWeeks: excludedWeeks ?? this.excludedWeeks,
       );
 
   Map<String, Object?> toJson() => {
@@ -106,6 +113,7 @@ class WeeklyTask {
         'weekKey': weekKey,
         'categoryId': categoryId,
         'history': history.map((key, value) => MapEntry(key, value.toJson())),
+        if (excludedWeeks.isNotEmpty) 'excludedWeeks': excludedWeeks.toList(),
       };
 
   factory WeeklyTask.fromJson(Map<String, dynamic> json) {
@@ -120,6 +128,7 @@ class WeeklyTask {
       categoryId: (json['categoryId'] as String?)?.trim().isEmpty ?? true
           ? null
           : json['categoryId'] as String,
+      excludedWeeks: (json['excludedWeeks'] as List?)?.cast<String>().toSet(),
       history: rawHistory.map((key, value) {
         final result = Map<String, dynamic>.from(value as Map);
         return MapEntry(

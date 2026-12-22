@@ -10,8 +10,11 @@ import '../services/backup_library.dart';
 import '../services/calendar_event_service.dart';
 import '../services/export_service.dart';
 import '../services/notification_service.dart';
+import '../services/plan_service.dart';
 import '../services/storage_service.dart';
+import '../services/user_preferences_service.dart';
 import '../theme/app_theme.dart';
+import '../theme/twince_theme.dart';
 import '../widgets/material_icon.dart';
 import '../widgets/history_record_icon.dart';
 import '../widgets/task_card.dart';
@@ -450,6 +453,67 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _taskList(BuildContext context, StorageService storage,
+      List<Task> tasks, TaskStatus status) {
+    if (status == TaskStatus.pending) {
+      final plans = context.watch<PlanService?>();
+      final planTaskIds = plans?.occurrences.values.toSet() ?? <String>{};
+      return ListenableBuilder(
+        listenable: UserPreferencesService.instance,
+        builder: (context, _) {
+          final preferences = UserPreferencesService.instance;
+          return Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 0),
+                child: Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: ChoiceChip(
+                    key: const ValueKey('show-plan-tasks-filter'),
+                    label: const Text('Plan tasks'),
+                    avatar: MaterialIcon(
+                      preferences.showPlanTasks
+                          ? Icons.check_rounded
+                          : Icons.view_list_outlined,
+                      size: 20,
+                      color: Theme.of(context).colorScheme.secondary,
+                    ),
+                    showCheckmark: false,
+                    selected: preferences.showPlanTasks,
+                    onSelected: preferences.saveShowPlanTasks,
+                    backgroundColor: preferences.appTheme == TwinceThemeId.midnight
+                        ? const Color(0xC4102139)
+                        : Theme.of(context).colorScheme.surface,
+                    selectedColor: Theme.of(context)
+                        .colorScheme
+                        .secondary
+                        .withValues(alpha: 0.2),
+                    side: BorderSide(
+                      color: Theme.of(context)
+                          .colorScheme
+                          .secondary
+                          .withValues(alpha: 0.3),
+                    ),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: _taskSections(
+                  context,
+                  storage,
+                  tasks.where((task) => preferences.showPlanTasks ||
+                      !planTaskIds.contains(task.id)).toList(),
+                  status,
+                ),
+              ),
+            ],
+          );
+        },
+      );
+    }
+    return _taskSections(context, storage, tasks, status);
+  }
+
+  Widget _taskSections(BuildContext context, StorageService storage,
       List<Task> tasks, TaskStatus status) {
     final filtered = standardTasksByStatus(tasks, status);
     if (filtered.isEmpty) {

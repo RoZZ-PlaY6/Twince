@@ -559,9 +559,12 @@ class _PlanEditorState extends State<_PlanEditor> {
     if (schedule == null || !mounted) return;
     final now = DateTime.now();
     final today = DateTime(now.year, now.month, now.day);
-    final day =
-        today.add(Duration(days: (schedule.weekday - today.weekday + 7) % 7));
+    final templateWeekday =
+        schedule.weekday == 0 ? today.weekday : schedule.weekday;
+    final day = today
+        .add(Duration(days: (templateWeekday - today.weekday + 7) % 7));
     final storage = context.read<StorageService>();
+    var entrySaved = false;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -571,14 +574,24 @@ class _PlanEditorState extends State<_PlanEditor> {
         task: old?.taskOn(day, id: old.id),
         templateDate: day,
         onSaveTemplate: (task) async {
-          final entry = PlanEntry.fromTask(task,
-              id: old?.id ?? const Uuid().v4(),
-              weekday: schedule.weekday,
-              weeks: schedule.weeks);
-          if (!mounted) return;
+          if (entrySaved || !mounted) return;
+          final weekdays = schedule.weekday == 0
+              ? List.generate(7, (index) => index + 1)
+              : [schedule.weekday];
+          final entries = [
+            for (final weekday in weekdays)
+              PlanEntry.fromTask(task,
+                  id: old != null &&
+                          (schedule.weekday != 0 || weekday == old.weekday)
+                      ? old.id
+                      : const Uuid().v4(),
+                  weekday: weekday,
+                  weeks: schedule.weeks),
+          ];
+          entrySaved = true;
           setState(() {
             if (old != null) _entries.remove(old);
-            _entries.add(entry);
+            _entries.addAll(entries);
             _entries.sort((a, b) => a.weekday.compareTo(b.weekday));
           });
         },
@@ -978,6 +991,10 @@ class _PlanEntryDialogState extends State<_PlanEntryDialog> {
                       borderRadius: BorderRadius.circular(16),
                       decoration: _planMenuField('Day of week'),
                       items: [
+                        const DropdownMenuItem(
+                          value: 0,
+                          child: Text('All days'),
+                        ),
                         for (var i = 1; i <= 7; i++)
                           DropdownMenuItem(
                             value: i,

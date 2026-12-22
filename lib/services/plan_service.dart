@@ -395,6 +395,7 @@ class PlanService extends ChangeNotifier {
       return;
     }
     _generating = true;
+    var ledgerChanged = false;
     try {
       final now = clock ?? DateTime.now();
       final today = DateTime(now.year, now.month, now.day);
@@ -426,6 +427,7 @@ class PlanService extends ChangeNotifier {
           await _tasks.deleteTask(task.id);
           existingIds.remove(task.id);
           await _generated.delete(key);
+          ledgerChanged = true;
         }
       }
       for (final plan in definitions) {
@@ -443,6 +445,7 @@ class PlanService extends ChangeNotifier {
                 await _generated.put(occurrenceKey, legacyId);
               }
               await _generated.delete(legacyKey);
+              ledgerChanged = true;
             }
             if (_generated.containsKey(occurrenceKey)) continue;
             final id = const Uuid()
@@ -452,11 +455,13 @@ class PlanService extends ChangeNotifier {
               existingIds.add(id);
             }
             await _generated.put(occurrenceKey, id);
+            ledgerChanged = true;
           }
         }
       }
     } finally {
       _generating = false;
+      if (ledgerChanged) notifyListeners();
       if (_generateAgain) {
         final nextClock = _queuedClock;
         _generateAgain = false;

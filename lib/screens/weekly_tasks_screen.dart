@@ -167,6 +167,7 @@ class _WeeklyTaskSheetState extends State<_WeeklyTaskSheet> {
         weekKey: widget.task?.weekKey ?? weeklyKey(DateTime.now()),
         categoryId: _categoryId.isEmpty ? null : _categoryId,
         history: widget.task?.history,
+        excludedWeeks: widget.task?.excludedWeeks,
       ));
       if (mounted) Navigator.pop(context);
     } catch (error) {
@@ -499,7 +500,9 @@ class _WeeklyTasksScreenState extends State<WeeklyTasksScreen> {
   Future<void> _copyTasks() async {
     if (_copying || _bulkRunning) return;
     final service = context.read<WeeklyTaskService>();
-    final tasks = service.getAll();
+    final week = weeklyKey(DateTime.now());
+    final tasks = service.getAll()
+        .where((task) => task.weekKey == week && !task.excludedWeeks.contains(week)).toList();
     if (tasks.isEmpty) return;
     final categories = service.getCategories();
     final filter = _categoryFilter != null &&
@@ -607,10 +610,68 @@ class _WeeklyTasksScreenState extends State<WeeklyTasksScreen> {
     }
   }
 
+  Future<void> _categoryTasksAction(
+      String categoryId, String categoryName, String week, bool delete) async {
+    if (_bulkRunning) return;
+    final service = context.read<WeeklyTaskService>();
+    final matches = service.getAll().where((task) =>
+        task.categoryId == categoryId &&
+        task.weekKey == week &&
+        !task.excludedWeeks.contains(week)).toList();
+    if (matches.isEmpty) return;
+    setState(() => _bulkRunning = true);
+    try {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: Text(delete ? 'Delete tasks in this category?' : 'Reset task progress?'),
+          content: Text(delete
+              ? 'Delete ${matches.length} tasks in "$categoryName" for the week of $week? The category itself will remain. Tasks will appear again in later weeks.'
+              : 'Reset progress for ${matches.length} tasks in "$categoryName" for the week of $week?'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false),
+                child: const Text('Cancel')),
+            TextButton(
+              style: TextButton.styleFrom(
+                  foregroundColor: delete ? AppTheme.failed : AppTheme.cyan),
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(delete ? 'Delete tasks' : 'Reset progress'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      if (weeklyKey(DateTime.now()) != week) {
+        throw StateError('The displayed week has changed. Please try again.');
+      }
+      final ids = matches.map((task) => task.id).toSet();
+      for (final task in service.getAll()) {
+        if (!ids.contains(task.id) || task.categoryId != categoryId ||
+            task.weekKey != week || task.excludedWeeks.contains(week)) continue;
+        await service.save(delete
+            ? task.copyWith(excludedWeeks: {...task.excludedWeeks, week})
+            : task.copyWith(doneThisWeek: 0));
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(delete ? 'Category tasks deleted for this week.' : 'Category task progress reset.')));
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('${delete ? 'Delete' : 'Reset'} failed: $error')));
+      }
+    } finally {
+      if (mounted) setState(() => _bulkRunning = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final service = context.watch<WeeklyTaskService>();
-    final tasks = service.getAll();
+    final week = weeklyKey(DateTime.now());
+    final tasks = service.getAll()
+        .where((task) => task.weekKey == week && !task.excludedWeeks.contains(week)).toList();
     final categories = service.getCategories();
     final filter = _categoryFilter != null &&
             _categoryFilter!.isNotEmpty &&
@@ -629,7 +690,7 @@ class _WeeklyTasksScreenState extends State<WeeklyTasksScreen> {
             spacing: 8,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              Text('Week of ${weeklyKey(DateTime.now())} (Saturday – Friday)',
+              Text('Week of $week (Saturday – Friday)',
                   style: const TextStyle(
                       color: AppTheme.cyan, fontWeight: FontWeight.w600)),
               if (tasks.isNotEmpty) ...[
@@ -722,7 +783,56 @@ class _WeeklyTasksScreenState extends State<WeeklyTasksScreen> {
                     style: const TextStyle(
                         color: AppTheme.purple, fontWeight: FontWeight.w700)),
               ),
-              if (section.categoryId != null)
+              if (section.categoryId != null && filter == section.categoryId)
+                PopupMenuButton<String>(
+                  tooltip: 'Actions for ${section.label}',
+                  enabled: !_bulkRunning,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(minHeight: 48),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text('Actions',
+                              style: TextStyle(
+                                  color: _bulkRunning
+                                      ? AppTheme.cyan.withValues(alpha: 0.38)
+                                      : AppTheme.cyan)),
+                          const Icon(Icons.arrow_drop_down,
+                              color: AppTheme.cyan),
+                        ],
+                      ),
+                    ),
+                  ),
+                  onSelected: (action) {
+                    if (action == 'category') {
+                      _deleteCategory(section.categoryId!, section.label);
+                    } else {
+                      _categoryTasksAction(section.categoryId!, section.label,
+                          week, action == 'delete');
+                    }
+                  },
+                  itemBuilder: (_) => [
+                    PopupMenuItem(
+                      value: 'reset',
+                      enabled: section.tasks.any((task) => task.weekKey == week),
+                      child: const Text('Reset task progress'),
+                    ),
+                    PopupMenuItem(
+                      value: 'delete',
+                      enabled: section.tasks.any((task) => task.weekKey == week),
+                      child: const Text('Delete tasks in this category',
+                          style: TextStyle(color: AppTheme.failed)),
+                    ),
+                    const PopupMenuItem(
+                      value: 'category',
+                      child: Text('Delete category',
+                          style: TextStyle(color: AppTheme.failed)),
+                    ),
+                  ],
+                )
+              else if (section.categoryId != null)
                 IconButton(
                   tooltip: 'Delete category ${section.label}',
                   onPressed: _bulkRunning

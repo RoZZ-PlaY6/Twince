@@ -39,6 +39,7 @@ class UserPreferencesService extends ChangeNotifier {
   static const _kAlarmSoundId = 'last_alarm_sound_id';
   static const _kAlarmSoundUri = 'last_alarm_sound_uri';
   static const _kAppTheme = 'app_theme';
+  static const _kShowPlanTasks = 'show_plan_tasks';
 
   /// Initialises the underlying SharedPreferences instance. Call once at app
   /// startup before reading or writing preferences.
@@ -84,6 +85,14 @@ class UserPreferencesService extends ChangeNotifier {
   /// The saved appearance. Missing or unknown values stay on Midnight.
   TwinceThemeId get appTheme =>
       TwinceThemeIdX.fromStorage(_prefs?.getString(_kAppTheme));
+
+  bool get showPlanTasks => _prefs?.getBool(_kShowPlanTasks) ?? false;
+
+  Future<void> saveShowPlanTasks(bool value) async {
+    if (_prefs == null) return;
+    await _prefs!.setBool(_kShowPlanTasks, value);
+    notifyListeners();
+  }
 
   Future<void> saveAppTheme(TwinceThemeId theme) async {
     if (_prefs == null) return;
