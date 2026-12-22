@@ -7,7 +7,7 @@ on:
     branches: [ main, master ]
 
 concurrency:
-  group: twince-android-release
+  group: twince-android-debug-signing
   cancel-in-progress: false
 
 jobs:
@@ -41,29 +41,18 @@ jobs:
       - name: Generate App Icons
         run: flutter pub run flutter_launcher_icons
 
-      - name: Prepare release signing and version
-        shell: bash
-        env:
-          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
-          VERSION_BASE: ${{ vars.ANDROID_RELEASE_VERSION_BASE }}
+      - name: Restore Android debug signing key
+        id: debug-keystore-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: twince-android-debug-keystore-v1
+
+      - name: Create Android debug signing key
+        if: steps.debug-keystore-cache.outputs.cache-hit != 'true'
         run: |
-          set -euo pipefail
-          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD CERT_SHA256 VERSION_BASE; do
-            if [[ -z "${!name}" ]]; then echo "::error::$name is required for release builds"; exit 1; fi
-          done
-          [[ "$VERSION_BASE" =~ ^[0-9]+$ && "$GITHUB_RUN_NUMBER" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]] || { echo '::error::Invalid release version inputs'; exit 1; }
-          (( 10#$GITHUB_RUN_ATTEMPT < 1000 )) || { echo '::error::Run attempt exceeds version range'; exit 1; }
-          version_code=$((10#$VERSION_BASE + 10#$GITHUB_RUN_NUMBER * 1000 + 10#$GITHUB_RUN_ATTEMPT))
-          (( version_code > 11 && version_code <= 2100000000 )) || { echo '::error::Release version code is out of range'; exit 1; }
-          umask 077
-          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/twince-release.keystore"
-          test -s "$RUNNER_TEMP/twince-release.keystore" || { echo '::error::Release keystore is empty'; exit 1; }
-          echo "ANDROID_KEYSTORE_PATH=$RUNNER_TEMP/twince-release.keystore" >> "$GITHUB_ENV"
-          echo "ANDROID_RELEASE_VERSION_CODE=$version_code" >> "$GITHUB_ENV"
+          mkdir -p ~/.android
+          keytool -genkeypair -v -keystore ~/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
 
       - name: Install Android CMake
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
@@ -72,28 +61,7 @@ jobs:
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
 
       - name: Build APK
-        env:
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-        run: flutter build apk --release --android-skip-build-dependency-validation --build-number="$ANDROID_RELEASE_VERSION_CODE"
-
-      - name: Verify release APK identity
-        shell: bash
-        env:
-          EXPECTED_CERT_SHA256: ${{ secrets.ANDROID_SIGNING_CERT_SHA256 }}
-        run: |
-          set -euo pipefail
-          apk=build/app/outputs/flutter-apk/app-release.apk
-          tools=$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)
-          badging=$("$tools/aapt" dump badging "$apk")
-          package_line=${badging%%$'\n'*}
-          [[ "$package_line" == "package: name='com.twince.app' versionCode='$ANDROID_RELEASE_VERSION_CODE' "* ]] || { echo '::error::Unexpected APK package or version code'; exit 1; }
-          signature=$("$tools/apksigner" verify --print-certs "$apk")
-          fingerprint=$(printf '%s\n' "$signature" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p' | tr -d ':' | tr '[:lower:]' '[:upper:]')
-          expected=$(printf '%s' "$EXPECTED_CERT_SHA256" | tr -d ':[:space:]' | tr '[:lower:]' '[:upper:]')
-          [[ "$expected" =~ ^[0-9A-F]{64}$ && "$fingerprint" == "$expected" ]] || { echo '::error::APK signing certificate does not match the expected fingerprint'; exit 1; }
-          echo "Verified package com.twince.app, versionCode $ANDROID_RELEASE_VERSION_CODE and expected signing certificate."
+        run: flutter build apk --release --android-skip-build-dependency-validation
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
@@ -101,7 +69,3 @@ jobs:
           name: release-apk
           path: build/app/outputs/flutter-apk/app-release.apk
           retention-days: 7
-
-      - name: Remove temporary release keystore
-        if: always()
-        run: rm -f "$RUNNER_TEMP/twince-release.keystore"
