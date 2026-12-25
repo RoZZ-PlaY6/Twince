@@ -57,9 +57,6 @@ jobs:
       - name: Install Android CMake
         run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
 
-      - name: Install Android CMake
-        run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "cmake;3.22.1"'
-
       - name: Build APK
         run: flutter build apk --release --android-skip-build-dependency-validation
 

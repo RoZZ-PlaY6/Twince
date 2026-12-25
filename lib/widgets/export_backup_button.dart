@@ -43,6 +43,9 @@ class _ExportBackupButtonState extends State<ExportBackupButton> {
     try {
       final result = await ExportService.instance.exportAndShare(
         context.read<StorageService>(),
+        weeklyTasks: _maybeRead<WeeklyTaskService>(context),
+        plans: _maybeRead<PlanService>(context),
+        calendarEvents: _maybeRead<CalendarEventService>(context),
       );
       _message(switch (result.status) {
         ExportStatus.shared => 'Backup created and shared.',

@@ -13,6 +13,7 @@ import '../services/notification_service.dart';
 import '../services/plan_service.dart';
 import '../services/storage_service.dart';
 import '../services/user_preferences_service.dart';
+import '../services/weekly_task_service.dart';
 import '../theme/app_theme.dart';
 import '../theme/twince_theme.dart';
 import '../widgets/material_icon.dart';
@@ -713,8 +714,12 @@ class _HomeScreenState extends State<HomeScreen> {
     String message;
     try {
       final storage = context.read<StorageService>();
-      final result = await ExportService.instance.exportAndShare(storage,
-          calendarEvents: context.read<CalendarEventService>());
+      final result = await ExportService.instance.exportAndShare(
+        storage,
+        weeklyTasks: context.read<WeeklyTaskService>(),
+        plans: context.read<PlanService>(),
+        calendarEvents: context.read<CalendarEventService>(),
+      );
       message = switch (result.status) {
         ExportStatus.shared => 'Backup created and shared.',
         ExportStatus.noData => 'No data to back up.',

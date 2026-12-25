@@ -2,8 +2,12 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:hive/hive.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:twince/models/recurring_task.dart';
 import 'package:twince/models/task.dart';
 import 'package:twince/services/export_service.dart';
@@ -11,6 +15,7 @@ import 'package:twince/services/import_service.dart';
 import 'package:twince/services/plan_service.dart';
 import 'package:twince/services/storage_service.dart';
 import 'package:twince/services/weekly_task_service.dart';
+import 'package:twince/widgets/export_backup_button.dart';
 
 void main() {
   late Directory directory;
@@ -127,6 +132,87 @@ void main() {
         isNot(contains('Temporary')));
     expect(weekly.getAll().single.title, 'Kept weekly');
     expect(plans.plans.single.name, 'Kept plan');
+  });
+
+  testWidgets('export and save current include the latest weekly progress',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    const folderChannel = MethodChannel('twince/backup_folder');
+    const shareChannel = MethodChannel('twince/export');
+    String? savedContents;
+    messenger.setMockMethodCallHandler(folderChannel, (call) async {
+      if (call.method == 'prepare') return true;
+      if (call.method == 'create' || call.method == 'save') {
+        savedContents = (call.arguments as Map)['contents'] as String;
+        return call.method == 'create'
+            ? 'content://documents/Twince/weekly.json'
+            : {
+                'name': 'weekly.json',
+                'uri': 'content://documents/Twince/weekly.json',
+              };
+      }
+      return null;
+    });
+    messenger.setMockMethodCallHandler(shareChannel, (_) async => null);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(folderChannel, null);
+      messenger.setMockMethodCallHandler(shareChannel, null);
+    });
+    final category = (await tester.runAsync(() async {
+      final created = await weekly.createCategory('Health');
+      await weekly.save(WeeklyTask(
+        id: 'exercise',
+        title: 'Exercise',
+        targetPerWeek: 5,
+        doneThisWeek: 1,
+        weekKey: weeklyKey(DateTime.now()),
+        categoryId: created.id,
+      ));
+      return created;
+    }))!;
+    await tester.pumpWidget(MultiProvider(
+      providers: [
+        ChangeNotifierProvider<StorageService>.value(value: storage),
+        ChangeNotifierProvider<WeeklyTaskService>.value(value: weekly),
+      ],
+      child: const MaterialApp(home: Scaffold(body: ExportBackupButton())),
+    ));
+
+    final buttons = find.descendant(
+      of: find.byType(ExportBackupButton),
+      matching: find.byType(IconButton),
+    );
+    await tester.tap(buttons.last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Export data'));
+    await tester.pumpAndSettle();
+    var payload = jsonDecode(savedContents!) as Map<String, dynamic>;
+    expect((payload['weeklyTasks'] as List).single['doneThisWeek'], 1);
+    expect((payload['weeklyCategories'] as List).single['id'], category.id);
+
+    await tester.runAsync(() => weekly.adjust('exercise', 1));
+    await tester.tap(buttons.last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Save to current backup'));
+    await tester.pumpAndSettle();
+    payload = jsonDecode(savedContents!) as Map<String, dynamic>;
+    expect((payload['weeklyTasks'] as List).single['doneThisWeek'], 2);
+    final result = await tester.runAsync(() async {
+      await weekly.replaceAll([]);
+      return ImportService.instance.importFromJson(
+        storage,
+        savedContents!,
+        weeklyTasks: weekly,
+      );
+    });
+    expect(result?.status, ImportStatus.success);
+    expect(weekly.getAll().single.doneThisWeek, 2);
+    expect(weekly.getAll().single.categoryId, category.id);
+    debugDefaultTargetPlatformOverride = null;
   });
 }
 
